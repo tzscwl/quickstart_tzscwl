@@ -111,7 +111,7 @@ npm run dist
 | **.lnk 图标缩水** | Electron 对 .lnk 自身返回 882 字节 vs PS 14KB | 三路并发，选 PNG bytes 最大的 |
 | **中文路径乱码** | PS 5.x `Set-Content -Encoding UTF8` 存文件时没 BOM | 所有写 .ps1 处加 `\uFEFF`（UTF-8 BOM） |
 | **targetPath 乱码** | 旧版 parseLnk 没 BOM → 中文被 PS 按 GBK 解读 | 修复后重 parseLnk，启动自动回填 |
-| **桌面 .lnk 被删后打不开** | 之前优先用 item.path（.lnk），删了就没了 | 优先 targetPath，三级 fallback |
+| **桌面 .lnk 被删后打不开** | 旧版 parseLnk 没 UTF-8 BOM → targetPath 存成中文乱码（GBK 解读 UTF-8）；删了 .lnk 后 parseLnk 找不到文件 → 启动修复修不了 → 两个路径全断 | 修复 parseLnk + 启动修复改为「.lnk 存在就无条件重 parse」；open-item handler 加 debugLog + 返回结构化结果；前端弹警告提示用户 |
 | **开机自启状态重置** | Portable 两个 exe 路径不同，Electron `getLoginItemSettings()` 路径匹配失败 | 直接读写注册表 `HKCU\Run` |
 | **开机自启没生效** | 写入注册表时手动 `replace(/\\/g, '\\\\')` 多转义一层，存进去变成 `D:\\...\\exe`，Windows 找不到 | 直接用 `process.execPath`（本身就是单反斜杠） |
 | **开机自启又没生效（执行策略）** | 修复反斜杠后又被 PowerShell 执行策略拦住："在此系统上禁止运行脚本" | `powershell` 加 `-ExecutionPolicy Bypass` 参数，完全绕过执行策略限制 |
@@ -130,6 +130,10 @@ npm run dist
   1. 反斜杠转义 bug（`process.execPath.replace(/\\/g, '\\\\')` 多转义一层）
   2. PowerShell 执行策略拦截（加 `-ExecutionPolicy Bypass`）
   3. Electron Portable 解压到 Temp 临时目录（加 `isTempPath()` 检测 + 弹窗警告）
+- 🐛 **修复 .lnk 被删后打不开**：旧版 parseLnk 没 UTF-8 BOM → targetPath 存成中文乱码，桌面 .lnk 删了后启动修复也修不了
+  - 启动修复第 0 阶段改为「.lnk 存在就无条件重 parseLnk」（之前只在 targetPath 失效时才修）
+  - open-item handler 加 debugLog 记录尝试过的路径，返回 `{ok, reason}` 结构化对象
+  - 前端弹窗警告用户「快捷方式已失效」
 - 🐛 `set-auto-launch` handler 之前没 try-catch，异常直接冒泡导致前端静默失败
 - ✅ 注册表写入从 `powershell -Command`（经 cmd.exe 壳解析）改成写 .ps1 文件 + `powershell -File`（完全绕开壳）
 - ✅ 返回值从 `true/false` 升级为 `{ok, reason?, message?}` 结构化对象，前端能区分不同失败原因

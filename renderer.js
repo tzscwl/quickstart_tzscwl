@@ -69,15 +69,16 @@ async function refillMissingIcons() {
 
   // ---- 第 0 阶段：修复 targetPath ----
   // 旧版本 parseLnk 没 UTF-8 BOM，中文路径存成乱码 → targetPath 路径失效
-  // 不管 lnkPath 还在不在，只要 targetPath 不存在就重 parseLnk 修复
-  // 这是最关键的——桌面 .lnk 删了后，软件应该靠 targetPath（真实 exe）打开
+  // 策略：只要 .lnk 还在，就无条件重 parseLnk 更新 targetPath
+  // （比"targetPath 不存在才修"更彻底——能覆盖 targetPath 乱码但 fs.existsSync 恰好返回 true 的情况）
+  // 如果 .lnk 已经被用户删了，那这条记录的 targetPath 只能保持原状（没有 .lnk 可供重解析）
   for (const g of appData.groups) {
     for (const item of g.items) {
       const isLnk = item.path && item.path.toLowerCase().endsWith('.lnk');
       if (!isLnk) continue;
-      // targetPath 不存在（乱码/路径丢失）→ 重解析 .lnk
-      const tgtOk = item.targetPath ? await pathExists(item.targetPath) : false;
-      if (!tgtOk) {
+      // .lnk 文件还在 → 重 parseLnk
+      const lnkOk = await pathExists(item.path);
+      if (lnkOk) {
         try {
           const fixed = await window.api.parseLnk(item.path);
           if (fixed && fixed !== item.targetPath) {
@@ -87,6 +88,7 @@ async function refillMissingIcons() {
           }
         } catch (e) { /* 单个失败不影响 */ }
       }
+      // .lnk 已经不存在 → targetPath 也不存在？那到第 1 阶段处理
     }
   }
 
@@ -393,7 +395,15 @@ function getInitials(name) {
 // path 只是原始 .lnk 路径，用户删了桌面 .lnk 后就不存在了
 async function openItem(item) {
   const openPath = item.targetPath || item.path;
-  await window.api.openItem(openPath, item.path);
+  const result = await window.api.openItem(openPath, item.path);
+  if (result && result.ok === false) {
+    // 主进程两个路径都打不开
+    if (result.reason === 'all-paths-broken') {
+      alert(window.i18n.t('item-broken-warning') + '\n' + item.name);
+    } else {
+      alert(window.i18n.t('item-open-failed') + '\n' + item.name + '\n' + (result.message || ''));
+    }
+  }
 }
 
 // 显示右键菜单

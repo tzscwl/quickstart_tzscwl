@@ -612,23 +612,32 @@ ipcMain.handle('debug-log', (event, msg) => { debugLog('[renderer] ' + msg); ret
 ipcMain.handle('open-item', async (event, targetPath, lnkPath) => {
   try {
     let openPath = null;
+    let tried = [];
 
     // 1) targetPath 存在 → 直接用（这是用户想要的正常路径）
     if (targetPath && fs.existsSync(targetPath)) {
       openPath = targetPath;
+      tried.push(`targetPath="${targetPath}"`);
+    } else {
+      tried.push(`targetPath="${targetPath}" (不存在)`);
     }
     // 2) lnkPath 存在 → 让 Windows 解析 .lnk
-    else if (lnkPath && fs.existsSync(lnkPath)) {
+    if (!openPath && lnkPath && fs.existsSync(lnkPath)) {
       openPath = lnkPath;
+      tried.push(`lnkPath="${lnkPath}"`);
+    } else if (!openPath) {
+      tried.push(`lnkPath="${lnkPath}" (不存在)`);
     }
-    // 3) 两个都不存在 → 打不开
 
-    if (!openPath) return false;
+    if (!openPath) {
+      debugLog(`[open-item] 两个路径都打不开！尝试过: ${tried.join('; ')}`);
+      return { ok: false, reason: 'all-paths-broken' };
+    }
     shell.openPath(openPath);
-    return true;
+    return { ok: true };
   } catch (e) {
-    console.error('打开失败:', e);
-    return false;
+    debugLog(`[open-item] 打开异常: ${e.message}`);
+    return { ok: false, reason: 'error', message: e.message };
   }
 });
 
