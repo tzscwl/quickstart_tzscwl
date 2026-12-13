@@ -124,7 +124,7 @@ npm run dist
 
 ## 📝 更新日志
 
-### v1.0.5（未发布）
+### v1.0.5
 
 - 🐛 **修复拖放功能彻底失效**（4 层叠加 Bug）：
   1. **UIPI 权限隔离**：被设了兼容性 `RUNASADMIN` → 程序以管理员运行，Explorer 普通用户 → Windows 系统级阻止拖放（光标显示禁止符号）→ 删除 `HKCU\...\AppCompatFlags\Layers` 注册表项解决
@@ -135,7 +135,7 @@ npm run dist
      - 修复：.ps1 脚本里加 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`
 - 📝 README 补全踩坑记录和完整更新日志
 
-### v1.0.4（未发布）
+### v1.0.4
 
 - 🐛 **开机自启动三重修复**：
   1. 反斜杠转义 bug（`process.execPath.replace(/\\/g, '\\\\')` 多转义一层）
