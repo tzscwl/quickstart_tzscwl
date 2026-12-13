@@ -88,7 +88,8 @@ function parseLnk(filePath) {
     const scriptPath = path.join(scriptDir, 'parse_lnk.ps1');
     const safePath = filePath.replace(/'/g, "''");
     
-    const scriptContent = `$s = New-Object -ComObject WScript.Shell
+    const scriptContent = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$s = New-Object -ComObject WScript.Shell
 $l = $s.CreateShortcut('${safePath}')
 Write-Output $l.TargetPath
 `;
@@ -288,6 +289,21 @@ function createWindow() {
   // 启用原生文件拖放（让用户可以从资源管理器拖入文件）
   mainWindow.webContents.on('will-navigate', (e) => e.preventDefault());
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  // 调试：WebContents 关键事件
+  mainWindow.webContents.on('did-finish-load', () => {
+    debugLog('[webContents] did-finish-load');
+  });
+  mainWindow.webContents.on('did-fail-load', (e, errorCode, errorDescription) => {
+    debugLog('[webContents] did-fail-load: ' + errorCode + ' - ' + errorDescription);
+  });
+  mainWindow.webContents.on('render-process-gone', (e, details) => {
+    debugLog('[webContents] render-process-gone: ' + JSON.stringify(details));
+  });
+  mainWindow.webContents.on('console-message', (e, level, message, line, sourceId) => {
+    // Chromium 控制台里的任何报错都会写到 debug.log
+    debugLog(`[console] level=${level} line=${line}: ${message}`);
+  });
 
   mainWindow.loadFile('index.html');
   
@@ -657,6 +673,7 @@ ipcMain.handle('open-in-folder', (event, itemPath) => {
 
 // 处理拖入的文件
 ipcMain.handle('handle-dropped-files', async (event, filePaths) => {
+  debugLog(`[handle-drop] 收到 ${filePaths.length} 个路径: ${filePaths.join(' | ')}`);
   const results = [];
   
   for (const filePath of filePaths) {
@@ -694,8 +711,9 @@ ipcMain.handle('handle-dropped-files', async (event, filePaths) => {
         isDirectory: isDirectory,
         customName: null // 自定义名称
       });
+      debugLog(`[handle-drop] 成功添加: ${displayName} (${filePath}) -> targetPath=${targetPath}`);
     } catch (e) {
-      console.error('处理文件失败:', filePath, e);
+      debugLog(`[handle-drop] 处理失败: ${filePath} -> ${e.message}`);
     }
   }
   

@@ -124,6 +124,17 @@ npm run dist
 
 ## 📝 更新日志
 
+### v1.0.5（未发布）
+
+- 🐛 **修复拖放功能彻底失效**（4 层叠加 Bug）：
+  1. **UIPI 权限隔离**：被设了兼容性 `RUNASADMIN` → 程序以管理员运行，Explorer 普通用户 → Windows 系统级阻止拖放（光标显示禁止符号）→ 删除 `HKCU\...\AppCompatFlags\Layers` 注册表项解决
+  2. **`pathExists is not defined`**：重构启动修复时把 `window.api.pathExists()` 写成裸函数，init 阶段就崩溃 → 所有事件监听包括拖放都没注册
+  3. **`dataTransfer` 在 `await` 后失效**：Chromium 的 dataTransfer 对象在事件回调让出事件循环后被销毁 → 第一个 `await debugLog()` 后再读 `e.dataTransfer.files` 就变成 null
+     - 修复：**在任何 await 之前同步读出 dataTransfer 的 files、types、uri-list 到局部变量**
+  4. **parseLnk 中文乱码**：PowerShell 5 输出编码默认 GBK，Node execSync 按 UTF-8 解 → targetPath 变成 `D:\??????\??????.exe`
+     - 修复：.ps1 脚本里加 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`
+- 📝 README 补全踩坑记录和完整更新日志
+
 ### v1.0.4（未发布）
 
 - 🐛 **开机自启动三重修复**：

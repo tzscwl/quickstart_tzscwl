@@ -37,30 +37,37 @@ let renameCallback = null;
 
 // 初始化
 async function init() {
-  appData = await window.api.loadData();
+  try {
+    await window.api.debugLog('[renderer] init() 开始');
+    appData = await window.api.loadData();
 
-  // 先确定语言（全新用户 appData 为空则默认 zh）
-  const savedLang = (appData && appData.lang) || 'zh';
-  window.i18n.setLang(savedLang);
+    // 先确定语言（全新用户 appData 为空则默认 zh）
+    const savedLang = (appData && appData.lang) || 'zh';
+    window.i18n.setLang(savedLang);
 
-  if (!appData || !appData.groups || appData.groups.length === 0) {
-    appData = getDefaultData();
+    if (!appData || !appData.groups || appData.groups.length === 0) {
+      appData = getDefaultData();
+    }
+    
+    // 默认选中第一个分组
+    if (appData.groups.length > 0) {
+      currentGroupId = appData.groups[0].id;
+    }
+    
+    // 应用保存的主题
+    applyTheme(appData.theme || 'cyan-light');
+
+    renderGroups();
+    renderItems();
+    setupEventListeners();
+    await window.api.debugLog('[renderer] 事件监听注册完成（拖放、右键等）');
+
+    // 后台补全缺失的图标（不阻塞启动）
+    refillMissingIcons();
+    await window.api.debugLog('[renderer] init() 完成');
+  } catch (e) {
+    await window.api.debugLog('[renderer] init() 异常: ' + e.message + '\n' + e.stack);
   }
-  
-  // 默认选中第一个分组
-  if (appData.groups.length > 0) {
-    currentGroupId = appData.groups[0].id;
-  }
-  
-  // 应用保存的主题
-  applyTheme(appData.theme || 'cyan-light');
-
-  renderGroups();
-  renderItems();
-  setupEventListeners();
-
-  // 后台补全缺失的图标（不阻塞启动）
-  refillMissingIcons();
 }
 
 // 遍历所有条目，对 icon 为空的逐个从主进程重新提取（高清 getFileIcon）
@@ -77,7 +84,7 @@ async function refillMissingIcons() {
       const isLnk = item.path && item.path.toLowerCase().endsWith('.lnk');
       if (!isLnk) continue;
       // .lnk 文件还在 → 重 parseLnk
-      const lnkOk = await pathExists(item.path);
+      const lnkOk = await window.api.pathExists(item.path);
       if (lnkOk) {
         try {
           const fixed = await window.api.parseLnk(item.path);
@@ -98,8 +105,8 @@ async function refillMissingIcons() {
   for (const g of appData.groups) {
     const validItems = [];
     for (const item of g.items) {
-      const pathOk = await pathExists(item.path);
-      const tgtOk = item.targetPath ? await pathExists(item.targetPath) : false;
+      const pathOk = await window.api.pathExists(item.path);
+      const tgtOk = item.targetPath ? await window.api.pathExists(item.targetPath) : false;
       if (pathOk || tgtOk) {
         validItems.push(item);
       } else {
@@ -981,29 +988,32 @@ function setupDragAndDrop() {
       el.classList.remove('drag-active');
     });
     
-    el.addEventListener('drop', (e) => {
+    el.addEventListener('drop', async (e) => {
       e.preventDefault();
       e.stopPropagation();
       el.classList.remove('drag-active');
       
-      console.log('[DROP] element:', el.id || el.tagName);
-      console.log('[DROP] types:', e.dataTransfer ? Array.from(e.dataTransfer.types) : 'null');
-      console.log('[DROP] files count:', e.dataTransfer ? e.dataTransfer.files.length : 'null');
+      // ⚠️ dataTransfer 在 await 后会失效！必须在任何 await 之前同步读出所有数据！
+      const dtFiles = e.dataTransfer ? e.dataTransfer.files : null;
+      const dtTypes = e.dataTransfer ? Array.from(e.dataTransfer.types) : [];
+      const fileCount = dtFiles ? dtFiles.length : 0;
+      const hasUriList = dtTypes.includes('text/uri-list');
+      let uriListData = null;
+      if (hasUriList) uriListData = e.dataTransfer.getData('text/uri-list');
       
-      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-        handleDroppedFiles(e.dataTransfer.files);
-      } else if (e.dataTransfer && e.dataTransfer.types.includes('text/uri-list')) {
-        // 某些 shell 快捷方式用 text/uri-list 格式传递路径
-        const uriList = e.dataTransfer.getData('text/uri-list');
-        if (uriList) {
-          const paths = uriList.split(/\r?\n/).filter(l => l && !l.startsWith('#'))
-            .map(uri => {
-              try { return decodeURIComponent(uri.replace(/^file:\/\//, '').replace(/^\//, '')); }
-              catch { return null; }
-            }).filter(Boolean);
-          console.log('[DROP] uri-list paths:', paths);
-          if (paths.length > 0) handleDroppedPaths(paths);
-        }
+      await window.api.debugLog(`[DROP] element=${el.id || el.tagName}, types=${dtTypes.join(',')}, filesCount=${fileCount}`);
+      
+      if (dtFiles && fileCount > 0) {
+        await window.api.debugLog('[DROP] 使用 File 路径，调用 handleDroppedFiles');
+        await handleDroppedFiles(dtFiles);
+      } else if (hasUriList && uriListData) {
+        const paths = uriListData.split(/\r?\n/).filter(l => l && !l.startsWith('#'))
+          .map(uri => {
+            try { return decodeURIComponent(uri.replace(/^file:\/\//, '').replace(/^\//, '')); }
+            catch { return null; }
+          }).filter(Boolean);
+        await window.api.debugLog('[DROP] uri-list paths: ' + paths.join(' | '));
+        if (paths.length > 0) handleDroppedPaths(paths);
       }
     });
   });
@@ -1049,13 +1059,21 @@ async function handleDroppedPaths(paths) {
 
 // 处理拖入当前分组
 async function handleDroppedFiles(fileList) {
+  await window.api.debugLog(`[handleDroppedFiles] 开始, fileList.length=${fileList.length}`);
   if (fileList.length === 0) return;
   
   const paths = [];
   for (let i = 0; i < fileList.length; i++) {
-    const realPath = window.api.getPathForFile(fileList[i]);
-    if (realPath) paths.push(realPath);
+    try {
+      const realPath = window.api.getPathForFile(fileList[i]);
+      await window.api.debugLog(`[handleDroppedFiles] file[${i}]: name=${fileList[i].name}, realPath=${realPath}`);
+      if (realPath) paths.push(realPath);
+    } catch (e) {
+      await window.api.debugLog(`[handleDroppedFiles] file[${i}] getPathForFile ERROR: ${e.message}`);
+    }
   }
+  
+  await window.api.debugLog(`[handleDroppedFiles] paths=${paths.join(' | ')}`);
   
   if (paths.length === 0) {
     alert(window.i18n.t('cant-get-drop-path'));
@@ -1063,6 +1081,7 @@ async function handleDroppedFiles(fileList) {
   }
   
   const result = await window.api.handleDroppedFiles(paths);
+  await window.api.debugLog(`[handleDroppedFiles] main 返回 result.length=${result ? result.length : 0}`);
   
   if (result && result.length > 0) {
     const group = getCurrentGroup();
