@@ -2,6 +2,8 @@ const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, shell, dia
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
+const { execSync } = require('child_process');
 
 // 固定 app 名称，避免开发/打包时 userData 路径不一致
 app.setName('快启宝');
@@ -51,7 +53,7 @@ function loadData() {
       return data;
     }
   } catch (e) {
-    console.error('加载配置失败:', e);
+    debugLog('[loadData] FAILED: ' + e.message);
   }
   return JSON.parse(JSON.stringify(defaultData));
 }
@@ -71,7 +73,6 @@ function saveData(data) {
     return true;
   } catch (e) {
     debugLog('[saveData] FAILED: ' + e.message);
-    console.error('保存配置失败:', e);
     return false;
   }
 }
@@ -79,10 +80,7 @@ function saveData(data) {
 // 从快捷方式 (.lnk) 解析真实目标路径
 function parseLnk(filePath) {
   try {
-    const { execSync } = require('child_process');
-    const { tmpdir } = require('os');
-    
-    const scriptDir = path.join(tmpdir(), 'kuaiqibao');
+    const scriptDir = path.join(os.tmpdir(), 'kuaiqibao');
     if (!fs.existsSync(scriptDir)) fs.mkdirSync(scriptDir, { recursive: true });
     
     const scriptPath = path.join(scriptDir, 'parse_lnk.ps1');
@@ -106,7 +104,7 @@ Write-Output $l.TargetPath
     
     return result || filePath;
   } catch (e) {
-    console.error('解析 .lnk 失败:', e.message);
+    debugLog('[parseLnk] FAILED: ' + e.message);
     return filePath;
   }
 }
@@ -131,10 +129,7 @@ function getFileIcon(filePath, isDirectory = false) {
 // 加了 UTF-8 BOM 解决中文路径乱码
 function extractIconAsBase64PS(filePath) {
   try {
-    const { execSync } = require('child_process');
-    const { tmpdir } = require('os');
-    
-    const scriptDir = path.join(tmpdir(), 'kuaiqibao');
+    const scriptDir = path.join(os.tmpdir(), 'kuaiqibao');
     if (!fs.existsSync(scriptDir)) fs.mkdirSync(scriptDir, { recursive: true });
     
     const scriptPath = path.join(scriptDir, 'extract_icon.ps1');
@@ -173,7 +168,7 @@ if ($icon) {
     
     return result || null;
   } catch (e) {
-    console.error('[PS icon fallback]', e.message);
+    debugLog('[PS icon fallback] ' + e.message);
     return null;
   }
 }
@@ -584,21 +579,21 @@ function createTray() {
     
     if (fs.existsSync(iconPath)) {
       icon = nativeImage.createFromPath(iconPath);
-      console.log('[tray] loaded icon from:', iconPath, 'size:', icon.getSize());
+      debugLog('[tray] loaded icon from: ' + iconPath + ' size: ' + JSON.stringify(icon.getSize()));
     } else {
-      console.warn('[tray] icon file not found at', iconPath);
+      debugLog('[tray] icon file not found at ' + iconPath);
       // 用内置的 32x32 base64 PNG（青色实心圆，非空）
       const b64 = 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAJklEQVRYR+3XMQ6AIAwFwQq3P/v11M/wh+D4wQ9YfGQAAAAAElFTkSuQmCC';
       icon = nativeImage.createFromBuffer(Buffer.from(b64, 'base64'));
     }
     
     if (!icon || icon.isEmpty()) {
-      console.error('[tray] icon is empty, cannot create tray');
+      debugLog('[tray] icon is empty, cannot create tray');
       return;
     }
     
     tray = new Tray(icon);
-    console.log('[tray] tray created OK');
+    debugLog('[tray] tray created OK');
     
     tray.setToolTip('快启宝');
     tray.setContextMenu(Menu.buildFromTemplate([
@@ -613,7 +608,7 @@ function createTray() {
       else { mainWindow.show(); mainWindow.focus(); }
     });
   } catch (e) {
-    console.error('[tray] FAILED:', e.message);
+    debugLog('[tray] FAILED: ' + e.message);
   }
 }
 
@@ -703,7 +698,7 @@ ipcMain.handle('handle-dropped-files', async (event, filePaths) => {
       const displayName = getDisplayName(filePath);
       
       results.push({
-        id: 'item_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
+        id: 'item_' + crypto.randomUUID(),
         name: displayName,
         path: filePath,
         targetPath: targetPath,
@@ -722,7 +717,6 @@ ipcMain.handle('handle-dropped-files', async (event, filePaths) => {
 
 // 扫描 Windows 开始菜单，返回所有有效 .lnk
 ipcMain.handle('scan-start-menu', async () => {
-  const { execSync } = require('child_process');
   const results = [];
   
   // 开始菜单路径（公共 + 当前用户）
@@ -733,12 +727,22 @@ ipcMain.handle('scan-start-menu', async () => {
   
   for (const startMenuPath of startMenuPaths) {
     try {
-      // 递归找所有 .lnk
-      const findScript = `Get-ChildItem -Path '${startMenuPath}' -Filter *.lnk -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }`;
-      const output = execSync(`powershell -ExecutionPolicy Bypass -Command "${findScript}"`, {
+      // 递归找所有 .lnk — 用 .ps1 文件 + BOM 绕过 PowerShell 5.x 中文路径乱码
+      const scriptDir = path.join(os.tmpdir(), 'kuaiqibao');
+      if (!fs.existsSync(scriptDir)) fs.mkdirSync(scriptDir, { recursive: true });
+      const scriptPath = path.join(scriptDir, 'scan_startmenu.ps1');
+      const safePath = startMenuPath.replace(/'/g, "''");
+      const psContent = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Get-ChildItem -Path '${safePath}' -Filter *.lnk -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+`;
+      fs.writeFileSync(scriptPath, '\uFEFF' + psContent, 'utf-8');
+
+      const output = execSync(`powershell -NoProfile -ExecutionPolicy Bypass -File "${scriptPath}"`, {
         encoding: 'utf-8', timeout: 15000, windowsHide: true
       }).trim();
       
+      try { fs.unlinkSync(scriptPath); } catch(e) {}
+
       if (!output) continue;
       
       const lnkFiles = output.split(/\r?\n/).filter(Boolean);
@@ -775,7 +779,7 @@ ipcMain.handle('scan-start-menu', async () => {
           if (!displayName) displayName = name;
           
           results.push({
-            id: 'item_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
+            id: 'item_' + crypto.randomUUID(),
             name: displayName,
             path: lnkPath,
             targetPath: targetPath,
@@ -788,7 +792,7 @@ ipcMain.handle('scan-start-menu', async () => {
         }
       }
     } catch (e) {
-      console.error('扫描开始菜单失败:', startMenuPath, e.message);
+      debugLog('[scan-start-menu] FAILED: ' + startMenuPath + ' ' + e.message);
     }
   }
   
@@ -818,18 +822,16 @@ const PS_PREFIX = 'powershell -NoProfile -ExecutionPolicy Bypass -File';
 // Electron portable exe 运行时会自解压到 %TEMP% 的随机目录，重启后该目录会被系统清理
 // 此时写入注册表指向临时路径，下次开机自启必定失败
 function isTempPath(exePath) {
-  const { tmpdir } = require('os');
-  const tempDir = tmpdir().toLowerCase().replace(/\\/g, '/');
+  const tempDir = os.tmpdir().toLowerCase().replace(/\\/g, '/');
   const normalized = exePath.toLowerCase().replace(/\\/g, '/');
   const isInTemp = normalized.startsWith(tempDir);
-  debugLog(`[autoLaunch] path check: exe="${exePath}", tempDir="${tmpdir()}", inTemp=${isInTemp}`);
+  debugLog(`[autoLaunch] path check: exe="${exePath}", tempDir="${os.tmpdir()}", inTemp=${isInTemp}`);
   return isInTemp;
 }
 
 // 生成临时 ps1 脚本路径（加 BOM，让 PowerShell 5.x 正确识别中文 + 保留反斜杠）
 function writeRegScript(content, fileName) {
-  const { tmpdir } = require('os');
-  const scriptDir = path.join(tmpdir(), 'kuaiqibao');
+  const scriptDir = path.join(os.tmpdir(), 'kuaiqibao');
   if (!fs.existsSync(scriptDir)) fs.mkdirSync(scriptDir, { recursive: true });
   const scriptPath = path.join(scriptDir, fileName);
   // ⚠️ 关键：\uFEFF UTF-8 BOM 前缀 + 直接写单反斜杠，不做任何转义！
@@ -847,12 +849,12 @@ function buildRunCommand() {
 
 ipcMain.handle('get-auto-launch', async () => {
   try {
-    const { execSync } = require('child_process');
     const script = writeRegScript(
       `Get-ItemProperty '${REG_RUN_KEY}' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty '${REG_APP_NAME}' -ErrorAction SilentlyContinue`,
       'reg_get_autolaunch.ps1'
     );
     const out = execSync(`${PS_PREFIX} "${script}"`, { encoding: 'utf-8', timeout: 5000 }).trim();
+    try { fs.unlinkSync(script); } catch(e) {}
     const result = out.length > 0;
     debugLog(`[autoLaunch] get: out="${out}", result=${result}`);
     return result;
@@ -864,7 +866,6 @@ ipcMain.handle('get-auto-launch', async () => {
 
 ipcMain.handle('set-auto-launch', async (event, enable) => {
   try {
-    const { execSync } = require('child_process');
     debugLog(`[autoLaunch] set called with enable=${enable}, execPath="${process.execPath}"`);
 
     if (enable) {
@@ -883,12 +884,14 @@ ipcMain.handle('set-auto-launch', async (event, enable) => {
       );
       debugLog(`[autoLaunch] script="${script}"`);
       execSync(`${PS_PREFIX} "${script}"`, { encoding: 'utf-8', timeout: 5000, windowsHide: true });
+      try { fs.unlinkSync(script); } catch(e) {}
 
       const getScript = writeRegScript(
         `Get-ItemProperty '${REG_RUN_KEY}' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty '${REG_APP_NAME}' -ErrorAction SilentlyContinue`,
         'reg_get_autolaunch.ps1'
       );
       const verify = execSync(`${PS_PREFIX} "${getScript}"`, { encoding: 'utf-8', timeout: 5000 }).trim();
+      try { fs.unlinkSync(getScript); } catch(e) {}
       debugLog(`[autoLaunch] enabled OK. Run value = "${verify}"`);
       return { ok: true };
     } else {
@@ -897,6 +900,7 @@ ipcMain.handle('set-auto-launch', async (event, enable) => {
         'reg_del_autolaunch.ps1'
       );
       execSync(`${PS_PREFIX} "${script}"`, { encoding: 'utf-8', timeout: 5000, windowsHide: true });
+      try { fs.unlinkSync(script); } catch(e) {}
       debugLog('[autoLaunch] disabled OK');
       return { ok: true };
     }
@@ -1048,13 +1052,13 @@ function registerGlobalShortcut(accelerator) {
     const ok = globalShortcut.register(accelerator, toggleMainWindow);
     if (ok) {
       registeredAccelerator = accelerator;
-      console.log('[shortcut] registered:', accelerator);
+      debugLog('[shortcut] registered: ' + accelerator);
     } else {
-      console.warn('[shortcut] failed to register:', accelerator, '(可能被占用)');
+      debugLog('[shortcut] failed to register: ' + accelerator + ' (可能被占用)');
     }
     return ok;
   } catch (e) {
-    console.error('[shortcut] register error:', e.message);
+    debugLog('[shortcut] register error: ' + e.message);
     return false;
   }
 }

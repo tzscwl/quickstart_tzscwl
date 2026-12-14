@@ -1114,7 +1114,13 @@ async function handleDroppedFilesToGroup(fileList, targetGroupId) {
   if (result && result.length > 0) {
     const group = appData.groups.find(g => g.id === targetGroupId);
     if (group) {
-      group.items.push(...result);
+      // 添加前去重：同 path 不重复添加（和 handleDroppedFiles 保持一致）
+      const existingPaths = new Set(group.items.map(it => it.path.toLowerCase()));
+      const newItems = result.filter(item => !existingPaths.has(item.path.toLowerCase()));
+      group.items.push(...newItems);
+      if (newItems.length < result.length) {
+        console.log('[drop] skipped', result.length - newItems.length, 'duplicates');
+      }
       await save();
       
       if (targetGroupId === currentGroupId) {
