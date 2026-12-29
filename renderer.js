@@ -216,6 +216,35 @@ async function save() {
   }
 }
 
+// 内置分组名（中英文）→ i18n key，用于跟随界面语言切换显示
+const GROUP_NAME_KEYS = {
+  '社交': 'def-group-social',
+  '工作': 'def-group-work',
+  '系统': 'def-group-system',
+  '编程': 'def-group-code',
+  '多媒体': 'def-group-media',
+  '文件': 'def-group-file',
+  '文件或文件夹': 'def-group-files',
+  '自编': 'def-group-misc',
+  '笔记': 'def-group-notes',
+  '浏览器': 'def-group-browser',
+  'Social': 'def-group-social',
+  'Work': 'def-group-work',
+  'System': 'def-group-system',
+  'Dev': 'def-group-code',
+  'Media': 'def-group-media',
+  'Files': 'def-group-file',
+  'Files & Folders': 'def-group-files',
+  'Misc': 'def-group-misc',
+  'Notes': 'def-group-notes',
+  'Browser': 'def-group-browser'
+};
+
+function getGroupDisplayName(group) {
+  const key = GROUP_NAME_KEYS[group.name];
+  return key ? window.i18n.t(key) : group.name;
+}
+
 // 渲染分组列表
 function renderGroups() {
   groupList.innerHTML = '';
@@ -223,7 +252,7 @@ function renderGroups() {
   appData.groups.forEach(group => {
     const li = document.createElement('li');
     li.className = 'group-item' + (group.id === currentGroupId ? ' active' : '');
-    li.textContent = group.name;
+    li.textContent = getGroupDisplayName(group);
     li.dataset.groupId = group.id;
     li.draggable = true;
     
@@ -320,7 +349,7 @@ function renderItems() {
     return;
   }
   
-  currentGroupName.textContent = group.name;
+  currentGroupName.textContent = getGroupDisplayName(group);
   
   let items = group.items;
   
@@ -466,7 +495,7 @@ function showMoveDialog(groupId, itemId) {
     if (group.id === groupId) return; // 跳过当前分组
     
     const li = document.createElement('li');
-    li.textContent = group.name;
+    li.textContent = getGroupDisplayName(group);
     li.dataset.targetGroupId = group.id;
     
     li.addEventListener('click', async () => {
@@ -581,6 +610,8 @@ function setupEventListeners() {
     window.i18n.setLang(appData.lang);
     await save();
     renderThemePicker(); // 主题名也要刷新
+    renderGroups();      // 默认分组名跟随语言
+    renderItems();       // 当前分组标题跟随语言
   });
   
   // 开始菜单导入
@@ -700,12 +731,12 @@ window.__groupMenuClick = async function(action) {
   
   switch (action) {
     case 'rename':
-      showRenameDialog(window.i18n.t('rename-group-title'), group.name, async (newName) => {
-        if (newName && newName.trim()) { group.name = newName.trim(); await save(); renderGroups(); }
+      showRenameDialog(window.i18n.t('rename-group-title'), getGroupDisplayName(group), async (newName) => {
+        if (newName && newName.trim()) { group.name = newName.trim(); await save(); renderGroups(); renderItems(); }
       });
       break;
     case 'delete':
-      if (!confirm(window.i18n.t('confirm-delete-group', { name: group.name }))) return;
+      if (!confirm(window.i18n.t('confirm-delete-group', { name: getGroupDisplayName(group) }))) return;
       const gi = appData.groups.findIndex(g => g.id === savedTarget);
       if (gi !== -1) {
         appData.groups.splice(gi, 1);

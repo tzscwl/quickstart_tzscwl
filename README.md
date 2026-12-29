@@ -124,6 +124,12 @@ npm run dist
 
 ## 📝 更新日志
 
+### v1.0.6
+
+- 🌐 **内置分组名跟随界面语言**：切换到英文后，左侧的「社交 / 工作 / 系统 / 编程 / 多媒体 / 文件 / 自编 / 笔记 / 浏览器」自动显示为 Social / Work / System / Dev / Media / Files / Misc / Notes / Browser；切回中文恢复原样，自定义名称不受影响
+- 🔧 语言切换时即时刷新分组列表、当前分组标题、移动分组与重命名对话框中的分组名
+- ♻️ 代码审查优化：统一 `require`、开始菜单扫描改用 `.ps1` 文件、注册表脚本临时文件清理、分组拖拽去重、日志统一写入 `debug.log`、ID 改用 `crypto.randomUUID()`
+
 ### v1.0.5
 
 - 🐛 **修复拖放功能彻底失效**（4 层叠加 Bug）：
@@ -314,6 +320,12 @@ Config lives at `%APPDATA%\QuickStart\data.json` (renamed from 快启宝 on firs
 | Empty groups deleted on startup | Launch-time cleanup was wiping all empty groups → drop-target becomes null, drag-to-add breaks | Empty groups are now preserved forever |
 
 ### Changelog
+
+#### v1.0.6
+
+- 🌐 **Built-in group names follow the UI language** — Social / Work / System / Dev / Media / Files / Misc / Notes / Browser are shown automatically in English mode and restored in Chinese; custom names are untouched
+- 🔧 Group list, current group title, move dialog and rename dialog update instantly when switching language
+- ♻️ Code review cleanups: unified `require`, Start Menu scan via `.ps1` file, cleanup of temp registry scripts, drag-to-group dedupe, unified `debug.log` logging, `crypto.randomUUID()` IDs
 
 #### v1.0.3
 

@@ -87,7 +87,10 @@ window.i18n = {
       'def-group-code': '编程',
       'def-group-media': '多媒体',
       'def-group-files': '文件或文件夹',
+      'def-group-file': '文件',
       'def-group-misc': '自编',
+      'def-group-notes': '笔记',
+      'def-group-browser': '浏览器',
 
       // 重命名对话框标题
       'rename-item-title': '重命名项目',
@@ -196,7 +199,10 @@ window.i18n = {
       'def-group-code': 'Dev',
       'def-group-media': 'Media',
       'def-group-files': 'Files & Folders',
+      'def-group-file': 'Files',
       'def-group-misc': 'Misc',
+      'def-group-notes': 'Notes',
+      'def-group-browser': 'Browser',
 
       'rename-item-title': 'Rename Item',
       'rename-group-title': 'Rename Group',
